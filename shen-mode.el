@@ -1,20 +1,21 @@
-;;; shen-mode.el --- A major mode for editing shen source code
+;;; shen-mode.el --- A major mode for editing shen source code -*-lexical-binding: t; -*-
 
 ;; Copyright (C) 2011 Free Software Foundation, Inc.
 
-;; Author: Eric Schulte <schulte.eric@gmail.com>
-;; Version: 0.1
+;; Authors: Eric Schulte <schulte.eric@gmail.com>
+;;          From version 0.2: Pierre Rouleau <prouleau001@gmail.com>
+;; Version: 0.2
 ;; Keywords: languages, shen
 ;; Description: A major mode for editing shen source code
 
-;; This file is part of GNU Emacs.
+;; This file is not part of GNU Emacs.
 
-;; GNU Emacs is free software: you can redistribute it and/or modify
+;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU General Public License as published by
 ;; the Free Software Foundation, either version 3 of the License, or
 ;; (at your option) any later version.
 
-;; GNU Emacs is distributed in the hope that it will be useful,
+;; This program is distributed in the hope that it will be useful,
 ;; but WITHOUT ANY WARRANTY; without even the implied warranty of
 ;; MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 ;; GNU General Public License for more details.
@@ -24,12 +25,31 @@
 
 ;;; Commentary:
 
-;; A minor mode for editing shen source code.  Shen is a modern lisp
+;; A major mode for editing shen source code.  Shen is a modern lisp
 ;; dialect with support for functional and declarative programming,
 ;; pattern matching and a very powerful type system.  See the
 ;; following for more information on Shen. http://www.shenlanguage.org
 
+;; Starting at version 0.2, this is an update by Pierre Rouleau, with the
+;; following changes:
+;;
+;; - Update header; strangely the file was identified as being part of Emacs,
+;;   and being a minor mode for shen.  Fixed those.
+;; - Now use lexical binding.
+;; - Kept all logic inside one file, instead of using a separate
+;;   shen-functions.el file as part of the tarball file proposed on the GNU
+;;   Elpa site.  Keeping all logic in one file allows simpler package
+;;   management.  I made sure all content is present here.
+;;   - Incorporated the `shen-functions-as-html` taken from the shen-functions.el file.
+;; - Modernized shen-mode function:
+;;    - Use setq-local instead of the old way of using the lambda form and a
+;;      loop.
+;;    - Replaced the use of obsolete `comment-use-global-state' by `comment-use-syntax'
+
+
+;; ---------------------------------------------------------------------------
 ;;; Code:
+
 (require 'lisp-mode)
 (require 'imenu)
 
@@ -222,6 +242,14 @@
     (y-or-n\? "string --> boolean" "Prints the string as a question and returns true for y and false for n."))
   "Shen functions taken largely from the Qi documentation by Dr. Mark Tarver.")
 
+(defun shen-functions-as-html ()
+  (concat "<html><body>\n"
+          (mapconcat
+           (lambda (spec)
+             (format "<dl><dt>%s [<i>%s</i>]</dt><dd>%s</dd></dl>"
+                     (car spec) (cadr spec) (caddr spec)))
+           shen-functions "\n")
+          "\n</body></html>"))
 
 ;;; Fontification
 (defconst shen-font-lock-keywords
@@ -250,7 +278,7 @@
          (regexp-opt
           (append
            '("let" "=" "eval-without-reader-macros" "freeze" "type") ; generic
-           '("if" "and" "or" "cond")) t) ; boolean
+           '("if" "and" "or" "cond")) t)                             ; boolean
          "\\>") . 1)
       ;; errors
       ("(\\(error\\)\\>" 1 font-lock-warning-face)
@@ -271,7 +299,7 @@
             '(+ - * / > < >= <= number?)                ; arithmetic
             '(fst snd tupple?)                          ; tuple
             '(@s @v @p)
-            '(put get)                  ; property lists
+            '(put get)                                 ; property lists
             '(simple-error trap-error error-to-string) ; error
             ;; predicates
             (mapcar
@@ -317,6 +345,10 @@
 
 
 ;;; Indentation
+
+(defvar calculate-lisp-indent-last-sexp) ; defined in lisp-mode.elb
+
+
 ;; Copied from qi-mode, which in turn is from scheme-mode and from lisp-mode
 (defun shen-indent-function (indent-point state)
   (let ((normal-indent (current-column)))
@@ -324,20 +356,20 @@
     (parse-partial-sexp (point) calculate-lisp-indent-last-sexp 0 t)
     (if (and (elt state 2)
              (not (looking-at "\\sw\\|\\s_")))
-      ;; car of form doesn't seem to be a symbol
-      (progn
-        (if (not (> (save-excursion (forward-line 1) (point))
-                    calculate-lisp-indent-last-sexp))
-          (progn (goto-char calculate-lisp-indent-last-sexp)
-                 (beginning-of-line)
-                 (parse-partial-sexp (point)
-                                     calculate-lisp-indent-last-sexp 0 t)))
-        ;; Indent under the list or under the first sexp on the same
-        ;; line as calculate-lisp-indent-last-sexp.  Note that first
-        ;; thing on that line has to be complete sexp since we are
-        ;; inside the innermost containing sexp.
-        (backward-prefix-chars)
-        (current-column))
+        ;; car of form doesn't seem to be a symbol
+        (progn
+          (if (not (> (save-excursion (forward-line 1) (point))
+                      calculate-lisp-indent-last-sexp))
+              (progn (goto-char calculate-lisp-indent-last-sexp)
+                     (beginning-of-line)
+                     (parse-partial-sexp (point)
+                                         calculate-lisp-indent-last-sexp 0 t)))
+          ;; Indent under the list or under the first sexp on the same
+          ;; line as calculate-lisp-indent-last-sexp.  Note that first
+          ;; thing on that line has to be complete sexp since we are
+          ;; inside the innermost containing sexp.
+          (backward-prefix-chars)
+          (current-column))
       (let ((function (buffer-substring (point)
 					(progn (forward-sexp 1) (point))))
 	    method)
@@ -363,7 +395,8 @@
       ;; shallow indent because we're in the body
       edge)))
 
-(defun shen-package-indent (state indent-point normal-indent)
+;; [:todo 2026-12-17, by Pierre Rouleau: check this suspicious shen-package-indent]
+(defun shen-package-indent (_state _indent-point _normal-indent)
   (- (current-column) 8))
 
 (put 'let 'shen-indent-function 'shen-let-indent)
@@ -402,30 +435,26 @@
 (define-derived-mode shen-mode prog-mode "shen"
   "Major mode for editing Shen code."
   :syntax-table shen-mode-syntax-table
-  ;; set a variety of local variables
-  ((lambda (local-vars)
-     (dolist (pair local-vars)
-       (set (make-local-variable (car pair)) (cdr pair))))
-   `((adaptive-fill-mode . nil)
-     (fill-paragraph-function . lisp-fill-paragraph)
-     (indent-line-function . lisp-indent-line)
-     (lisp-indent-function . shen-indent-function)
-     (parse-sexp-ignore-comments . t)
-     (comment-start . "\\* ")
-     (comment-end . " *\\")
-     (comment-add . 0)
-     (comment-column . 32)
-     (parse-sexp-ignore-comments . t)
-     (comment-use-global-state . nil)
-     (comment-multi-line . t)
-     (eldoc-documentation-function . shen-mode-eldoc)
-     (imenu-case-fold-search . t)
-     (imenu-generic-expression . ,shen-imenu-generic-expression)
-     (mode-name . "Shen")
-     (font-lock-defaults . (shen-font-lock-keywords)))))
+
+  (setq-local adaptive-fill-mode nil)
+  (setq-local fill-paragraph-function #'lisp-fill-paragraph)
+  (setq-local indent-line-function #'lisp-indent-line)
+  (setq-local lisp-indent-function #'shen-indent-function)
+  (setq-local parse-sexp-ignore-comments t)
+  (setq-local comment-start "\\* ")
+  (setq-local comment-end " *\\")
+  (setq-local comment-add 0)
+  (setq-local comment-column 32)
+  (setq-local comment-use-syntax nil)
+  (setq-local comment-multi-line t)
+  (setq-local eldoc-documentation-function #'shen-mode-eldoc)
+  (setq-local imenu-case-fold-search t)
+  (setq-local imenu-generic-expression shen-imenu-generic-expression)
+  (setq-local font-lock-defaults '(shen-font-lock-keywords)))
 
 ;;;###autoload
 (add-to-list 'auto-mode-alist '("\\.shen\\'" . shen-mode))
 
+;; ---------------------------------------------------------------------------
 (provide 'shen-mode)
 ;;; shen-mode.el ends here
