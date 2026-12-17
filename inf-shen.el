@@ -1,9 +1,11 @@
-;;; inferior-shen-mode --- an inferior-shen mode
+;;; inferior-shen-mode --- an inferior-shen mode -*-lexical-binding: t; -*-
 
 ;; Copyright (C) 2007 Michael Ilseman
 ;; Copyright (C) 2011 Eric Schulte
 
-;; Author: Michael Ilseman, Eric Schulte
+;; Authors: Michael Ilseman, Eric Schulte
+;;          From version 0.2: Pierre Rouleau <prouleau001@gmail.com>
+
 ;; Keywords: processes, shen
 
 ;;; Commentary:
@@ -14,7 +16,7 @@
 ;; search/replace with syntax highlighting added.
 
 ;; This file defines a shen-in-a-buffer package (inferior-shen mode)
-;; built on top of comint mode.  
+;; built on top of comint mode.
 
 ;; Since this mode is built on top of the general command-interpreter-in-
 ;; a-buffer mode (comint mode), it shares a common base functionality,
@@ -25,8 +27,23 @@
 ;; the hooks available for customising it, see the file comint.el.
 ;; For further information on inferior-shen mode, see the comments below.
 
+;; Starting at version 0.2, this is an update by Pierre Rouleau, with the
+;; following changes:
+;;
+;; - Now use lexical binding.
+;; - Replaced cl by cl-lib: `flet' by `cl-flet'
+;; - Replaced `point-at-eol' by `line-end-position'
+;; - Use `with-current-buffer' instead of `save-excursion' followed by
+;;   `set-buffer'
+;; - Add group and type to `shen-pre-eval-hook' defcustom.
+;; - `check-balanced-parens' now identify the position of the unbalanced
+;;   parens, solving the warning about unused argument.
+
+;;
+;; ---------------------------------------------------------------------------
+
 (eval-when-compile
-  (require 'cl))
+  (require 'cl-lib))
 
 ;;; Code:
 (require 'comint)
@@ -263,12 +280,14 @@ of `inferior-shen-program').  Runs the hooks from
 (defcustom shen-pre-eval-hook '()
   "Hook to run on code before sending it to the inferior-shen-process.
 Functions on this hook will be called with an active region
-containing the shen source code about to be evaluated.")
+containing the shen source code about to be evaluated."
+  :type 'hook
+  :group 'shen)
 
 (defun shen-remember-functions (start end)
   "Add functions defined between START and END to `shen-functions'."
   (interactive "r")
-  (flet ((clean (text)
+  (cl-flet ((clean (text)
                 (when text
                   (set-text-properties 0 (length text) nil text) text)))
     (save-excursion
@@ -286,13 +305,22 @@ containing the shen source code about to be evaluated.")
 (add-hook 'shen-pre-eval-hook #'shen-remember-functions)
 
 (defun check-balanced-parens (start end)
-  "Check if parentheses in the region are balanced."
-  (save-restriction (save-excursion
-    (let ((deactivate-mark nil))
-      (condition-case c
-          (progn (narrow-to-region start end) (goto-char (point-min))
-                 (while (/= 0 (- (point) (forward-list)))) t)
-          (scan-error (signal 'scan-error '("Parentheses not balanced."))))))))
+  "Check if parentheses in the region between START and END are balanced."
+  (save-restriction
+    (save-excursion
+      (let ((deactivate-mark nil))
+        (condition-case c
+            (progn
+              (narrow-to-region start end)
+              (goto-char (point-min))
+              (while (/= 0 (- (point) (forward-list))))
+              t)
+          (scan-error
+           (signal 'scan-error
+                   (list (format "Parentheses not balanced: %s (at %s)"
+                                 (cadr c) (caddr c))
+                         (caddr c)
+                         (cadddr c)))))))))
 
 (add-hook 'shen-pre-eval-hook
           (lambda (start end)
@@ -307,16 +335,15 @@ Prefix argument means switch to the Shen buffer afterwards."
   (interactive "r\nP")
   (let ((before-input (marker-position (process-mark (inferior-shen-proc))))
         result)
-    
+
     (run-hook-with-args 'shen-pre-eval-hook start end)
     (comint-send-region (inferior-shen-proc) start end)
     (comint-send-string (inferior-shen-proc) "\n")
     (accept-process-output (inferior-shen-proc))
     (sit-for 0)
-    (save-excursion
-      (set-buffer inferior-shen-buffer)
+    (with-current-buffer inferior-shen-buffer
       (goto-char before-input)
-      (setq result (buffer-substring (point) (point-at-eol)))
+      (setq result (buffer-substring (point) (line-end-position)))
       (message "%s" result)
       (goto-char (process-mark (inferior-shen-proc))))
     (if and-go (switch-to-shen t))
