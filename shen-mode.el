@@ -50,7 +50,8 @@
 ;;      loop.
 ;;    - Replaced the use of obsolete `comment-use-global-state' by
 ;;      `comment-use-syntax'
-;;    - Add a defgroup `shen' that is a child of languages
+;;    - Add a defgroup `shen' that is a child of languages.
+;;    - Add navigation commands - experimental.
 ;;
 
 ;; ---------------------------------------------------------------------------
@@ -416,6 +417,71 @@
 (put 'lambda 'shen-indent-function 1)
 (put 'package 'shen-indent-function 'shen-package-indent)
 (put 'datatype 'shen-indent-function 1)
+
+
+;;; Navigation Commands
+(defun shen-mode--moveto-def (n to-name)
+  "Move N Shen definitions forward, or backward when N is negative.
+Move to the definition name when TO-NAME is non-nil.
+Leave point unchanged if fewer than N definitions are found."
+  (let ((n (or n 1))
+        (start (point))
+        (case-fold-search nil)
+        ;; Group 1 is the opening parenthesis; group 2 is the name.
+        (regexp "^[ \t]*\\((\\)define[ \t\r\n]+\\([^ \t\r\n()]+\\)"))
+    (unless (zerop n)
+      (let ((destination
+             (save-excursion
+               (let ((forward (> n 0))
+                     destination)
+                 ;; Do not select the definition at point as the next one.
+                 (when (and forward (not (eobp)))
+                   (forward-char 1))
+                 (dotimes (_ (abs n))
+                   (let (found)
+                     (while (and (not found)
+                                 (if forward
+                                     (re-search-forward regexp nil t)
+                                   (re-search-backward regexp nil t)))
+                       (let* ((line-start (match-beginning 0))
+                              (open (match-beginning 1))
+                              (name (match-beginning 2))
+                              (state (save-excursion (syntax-ppss open))))
+                         (unless (or (nth 3 state) (nth 4 state))
+                           (setq found (if to-name name open)))
+                         ;; Continue beyond this match if it was skipped,
+                         ;; or if another definition is requested.
+                         (goto-char (if forward (1+ open) line-start))))
+                     (unless found
+                       (user-error "Not enough Shen definitions found"))
+                     (setq destination found)))
+                 destination))))
+        (push-mark start)
+        (goto-char destination)))))
+
+;;;###autoload
+(defun shen-mode-beginning-of-next-def (&optional n)
+  "Move to the beginning of the next N Shen definitions."
+  (interactive "^p")
+  (shen-mode--moveto-def n nil))
+
+;;;###autoload
+(defun shen-mode-beginning-of-previous-def (&optional n)
+  "Move to the beginning of the previous N Shen definitions."
+  (interactive "^p")
+  (shen-mode--moveto-def (- (or n 1)) nil))
+
+;;;###autoload
+(defun shen-mode-to-name-of-next-def (&optional n)
+  "Move to the name of the next N Shen definitions."
+  (interactive "^p")
+  (shen-mode--moveto-def n t))
+
+;;;###autoload
+(defun shen-mode-to-name-of-previous-def (&optional n)
+  "Move to the name of the previous N Shen definitions."
+  (interactive "^p")
+  (shen-mode--moveto-def (- (or n 1)) t))
 
 
 ;;; Function documentation
