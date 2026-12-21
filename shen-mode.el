@@ -48,14 +48,21 @@
 ;; - Modernized shen-mode function:
 ;;    - Use setq-local instead of the old way of using the lambda form and a
 ;;      loop.
-;;    - Replaced the use of obsolete `comment-use-global-state' by `comment-use-syntax'
-
+;;    - Replaced the use of obsolete `comment-use-global-state' by
+;;      `comment-use-syntax'
+;;    - Add a defgroup `shen' that is a child of languages
+;;
 
 ;; ---------------------------------------------------------------------------
 ;;; Code:
 
 (require 'lisp-mode)
 (require 'imenu)
+
+(defgroup shen nil
+  "Shen programming language."
+  :group 'languages
+  :link '(url-link :tag "Shen home" "https://shenlanguage.org/"))
 
 (defcustom shen-mode-hook '(turn-on-eldoc-mode)
   "Normal hook run when entering `shen-mode'."
